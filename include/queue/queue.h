@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#include <sys/uio.h>
+
 typedef struct {
     char *buffer;
     size_t cap;
@@ -10,11 +12,12 @@ typedef struct {
     bool op_ok;
 } queue_t;
 
-
 #define QUEUE_EMPTY(q) ((q)->size == 0)
 #define QUEUE_FULL(q) ((q)->size == (q)->cap)
 #define QUEUE_RESET(q) ((q)->size = 0, (q)->rd = (q)->buffer, (q)->wr = (q)->buffer, (q)->op_ok = true)
 #define QUEUE_AVAIL(q) ((q)->cap - (q)->size)
+#define QUEUE_OK(q) ((q)->op_ok)
+#define QUEUE_SIZE(q) ((q)->size)
 
 /**
  * Initialize a queue.
@@ -41,8 +44,46 @@ char queue_pop(queue_t *self);
 void queue_push(queue_t *self, char val);
 
 /**
- * View the last element without removal.
+ * View the last element without removal. Sets op_ok
  * @param self the queue
  * @return value on top of queue.
  */
 char queue_peek(queue_t *self);
+
+/**
+ * Fill in *vec with entries which will fill the queue if written.
+ * @param self the queue
+ * @param vec [out] vectors which will contain the queue's writable range(s)
+ * @return  number of vectors filled in within vec, maximum two. Zero if the
+ * queue was not valid or there were no free bytes in the queue.
+ */
+int queue_writeable_vecs(const queue_t *self, struct iovec vec[2]);
+
+/**
+ * Fill in *vec with entries which will empty the queue if read.
+ * @param self the queue
+ * @param vec [out] vectors which will contain the queue's readable range(s)
+ * @return  number of vectors filled in within vec, maximum two. Zero if the
+ * queue was not valid or there were no available bytes.
+ */
+int queue_readable_vecs(const queue_t *self, struct iovec vec[2]);
+
+/**
+ * Write into the queue from the provided vectors, updating the queue's state.
+ * Similar to POSIX writev(), replacing the file with a queue.
+ * @param self the queue
+ * @param vec the vectors describing regions to load into the queue.
+ * @param iovcnt the number of vectors in vec
+ * @return number of bytes written
+ */
+size_t queue_pushv(queue_t *self, const struct iovec *vec, int iovcnt);
+
+/**
+ * Read out of the queue into the provided vectors, updating the queue's state.
+ * Similar to POSIX readv(), replacing the file with a queue.
+ * @param self the queue
+ * @param vec the vectors describing regions to read out of the queue
+ * @param iovcnt the number of vectors in vec
+ * @return number of bytes written
+ */
+size_t queue_popv(queue_t *self, const struct iovec *vec, int iovcnt);
