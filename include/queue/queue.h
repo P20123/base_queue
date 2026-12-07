@@ -51,6 +51,31 @@ void queue_push(queue_t *self, char val);
 char queue_peek(queue_t *self);
 
 /**
+ * Drop count bytes from the queue, as if queue_pop had been called count times
+ * (but without actually doing that). Intended for use with queue_readable_vecs.
+ * After using the returned vectors with writev/queue_popv/etc., call this
+ * function with the number of bytes written by those calls to update the queue
+ * with the number of bytes it should consider to have been read.
+ * @param self the queue
+ * @param count number of bytes to drop
+ * @return 0 if successful, -1 if the number of requested bytes was not present.
+ */
+int queue_drop(queue_t *self, size_t count);
+
+/**
+ * Insert count bytes into the queue, as if queue_push had been called count
+ * times (but without actually doing that). Intended for use with
+ * queue_writeable_vecs. After using the returned vectors with
+ * readv/queue_popv/etc., call this function with the number of bytes written
+ * by those calls to update the queue with the number of bytes it should
+ * consider to have been written.
+ * @param self the queue
+ * @param count number of bytes to mark as added
+ * @return 0 if successful, -1 if the number of requested bytes was not present.
+ */
+int queue_materialize(queue_t *self, size_t count);
+
+/**
  * Fill in *vec with entries which will fill the queue if written.
  * @param self the queue
  * @param vec [out] vectors which will contain the queue's writable range(s)

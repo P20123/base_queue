@@ -7,6 +7,9 @@
 static size_t _iov_xfer(const struct iovec *inputs, int inlen,
         const struct iovec *outputs, int outlen);
 
+static void _phantom_update(char *which_ptr, struct iovec iovs[2], int iovcnt,
+        int bytes);
+
 queue_t *queue_init(queue_t *self, char *buf, size_t size) {
     self->buffer = buf;
     self->cap = size;
@@ -67,6 +70,43 @@ char queue_peek(queue_t *self) {
     return val;
 }
 
+int queue_drop(queue_t *self, size_t count) {
+    if(QUEUE_SIZE(self) < count) {
+        return -1;
+    }
+
+    struct iovec iovs[2];
+    int iovcnt = queue_readable_vecs(self, iovs);
+    _phantom_update(self->rd, iovs, iovcnt, count);
+    self->size -= count;
+    return 0;
+}
+
+int queue_materialize(queue_t *self, size_t count) {
+    if(QUEUE_AVAIL(self) < count) {
+        return -1;
+    }
+
+    struct iovec iovs[2];
+    int iovcnt = queue_writeable_vecs(self, iovs);
+    _phantom_update(self->wr, iovs, iovcnt, count);
+    self->size += count;
+    return 0;
+}
+
+static void _phantom_update(char *which_ptr, struct iovec iovs[2], int iovcnt,
+        int bytes) {
+    // simulate moving the rd/wr pointer like queue_push/pop would
+    // first segment
+    int move_size = _MIN(iovs[0].iov_len, bytes);
+    which_ptr = iovs[0].iov_base + move_size;
+    if(iovcnt > 1) {
+        // second segment, if present
+        move_size = _MIN(iovs[1].iov_len, bytes - move_size);
+        which_ptr = iovs[1].iov_base + move_size;
+    }
+}
+
 int queue_writeable_vecs(const queue_t *self, struct iovec vec[2]) {
     if(QUEUE_EMPTY(self)) {
         vec[0].iov_base = self->buffer;
@@ -119,13 +159,17 @@ int queue_readable_vecs(const queue_t *self, struct iovec vec[2]) {
 size_t queue_pushv(queue_t *self, const struct iovec *vec, int iovcnt) {
     struct iovec outputs[2];
     int outlen = queue_writeable_vecs(self, outputs);
-    return _iov_xfer(vec, iovcnt, outputs, outlen);
+    size_t moved = _iov_xfer(vec, iovcnt, outputs, outlen);
+    self->size += moved;
+    return moved;
 }
 
 size_t queue_popv(queue_t *self, const struct iovec *vec, int iovcnt) {
     struct iovec inputs[2];
     int inlen = queue_readable_vecs(self, inputs);
-    return _iov_xfer(inputs, inlen, vec, iovcnt);
+    size_t moved = _iov_xfer(inputs, inlen, vec, iovcnt);
+    self->size -= moved;
+    return moved;
 }
 
 static size_t _iov_xfer(const struct iovec *inputs, int inlen,
