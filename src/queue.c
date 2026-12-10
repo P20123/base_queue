@@ -7,7 +7,7 @@
 static size_t _iov_xfer(const struct iovec *inputs, int inlen,
         const struct iovec *outputs, int outlen);
 
-static void _phantom_update(char *which_ptr, struct iovec iovs[2], int iovcnt,
+static void _phantom_update(queue_t *self, char **which_ptr, struct iovec iovs[2], int iovcnt,
         int bytes);
 
 queue_t *queue_init(queue_t *self, char *buf, size_t size) {
@@ -77,7 +77,7 @@ int queue_drop(queue_t *self, size_t count) {
 
     struct iovec iovs[2];
     int iovcnt = queue_readable_vecs(self, iovs);
-    _phantom_update(self->rd, iovs, iovcnt, count);
+    _phantom_update(self, &self->rd, iovs, iovcnt, count);
     self->size -= count;
     return 0;
 }
@@ -89,21 +89,27 @@ int queue_materialize(queue_t *self, size_t count) {
 
     struct iovec iovs[2];
     int iovcnt = queue_writeable_vecs(self, iovs);
-    _phantom_update(self->wr, iovs, iovcnt, count);
+    _phantom_update(self, &self->wr, iovs, iovcnt, count);
     self->size += count;
     return 0;
 }
 
-static void _phantom_update(char *which_ptr, struct iovec iovs[2], int iovcnt,
+static void _phantom_update(queue_t *self, char **which_ptr, struct iovec iovs[2], int iovcnt,
         int bytes) {
     // simulate moving the rd/wr pointer like queue_push/pop would
     // first segment
     int move_size = _MIN(iovs[0].iov_len, bytes);
-    which_ptr = iovs[0].iov_base + move_size;
+    if(iovs[0].iov_base + move_size == self->buffer + self->cap) {
+        // wrap around
+        *which_ptr = self->buffer;
+    }
+    else {
+        *which_ptr = iovs[0].iov_base + move_size;
+    }
     if(iovcnt > 1) {
         // second segment, if present
         move_size = _MIN(iovs[1].iov_len, bytes - move_size);
-        which_ptr = iovs[1].iov_base + move_size;
+        *which_ptr = iovs[1].iov_base + move_size;
     }
 }
 
@@ -126,8 +132,8 @@ int queue_writeable_vecs(const queue_t *self, struct iovec vec[2]) {
     // have space b/t wr and end, also start and rd
     unsigned avail = 0;
     vec[0].iov_base = self->wr;
-    vec[0].iov_len = (self->buffer + self->cap) - self->wr;
-    if((avail = self->rd - self->buffer) > 0) {
+    vec[0].iov_len = self->buffer + self->cap - self->wr;
+    if(((avail = self->rd - self->buffer) >= 0) && (QUEUE_AVAIL(self) - vec[0].iov_len > 0)) {
         vec[1].iov_base = self->buffer;
         vec[1].iov_len = avail;
         return 2;
@@ -147,7 +153,7 @@ int queue_readable_vecs(const queue_t *self, struct iovec vec[2]) {
     // data is ready between rd and end, also start and wr
     unsigned avail = 0;
     vec[0].iov_base = self->rd;
-    vec[0].iov_len = (self->buffer + self->cap) - self->rd;
+    vec[0].iov_len = self->buffer + self->cap - self->rd;
     if((avail = self->wr - self->buffer) > 0) {
         vec[1].iov_base = self->buffer;
         vec[1].iov_len = avail;

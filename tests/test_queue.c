@@ -342,6 +342,7 @@ void test_queue_drop(void **state) {
     assert_int_equal(queue_drop(in, size), 0);
     assert_int_equal(QUEUE_SIZE(in), 0);
     assert_int_equal(QUEUE_SIZE(out), 16);
+    assert_ptr_equal(in->wr, in->rd);
 }
 
 void test_queue_materialize(void **state) {
@@ -359,9 +360,19 @@ void test_queue_materialize(void **state) {
     while(!QUEUE_FULL(in)) queue_push(in, 'A' + (i++));
     assert_int_equal(queue_materialize(in, 10), -1);
 
+    // test iov wrap-around
+    for(int i = 0; i < 16; i++) {
+        out->buffer[i] = 'A' + i;
+    }
     assert_int_equal(queue_materialize(out, 10), 0);
+    assert_ptr_equal(out->rd, out->wr-10);
     assert_int_equal(queue_materialize(out, 6), 0);
     assert_int_equal(queue_materialize(out, 1), -1);
+    queue_pop(out);
+    queue_pop(out);
+    queue_push(out, 'L');
+    queue_push(out, 'M');
+    assert_ptr_equal(out->wr, out->rd);
 }
 
 int main(int argc, char **argv) {
